@@ -1,0 +1,1239 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Yobo! — POC</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root {
+  --green:#2d6a4f; --green-l:#52b788; --green-p:#d8f3dc;
+  --orange:#e07b39; --red:#c1121f; --yellow:#856404;
+  --bg:#f4f6f4; --border:#dee2e6; --muted:#6c757d;
+  --white:#fff; --dark:#1a1a1a; --shadow:0 2px 10px rgba(0,0,0,.09);
+  --r:10px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:var(--bg);color:var(--dark);font-size:14px}
+
+/* LOAD SCREEN */
+#load-screen{position:fixed;inset:0;background:linear-gradient(135deg,#1b4332 0%,#2d6a4f 100%);display:flex;align-items:center;justify-content:center;z-index:999;transition:opacity .4s}
+#load-screen.hidden{opacity:0;pointer-events:none}
+.load-box{background:white;border-radius:16px;padding:40px;max-width:480px;width:90%;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.load-box .logo{font-size:3rem;margin-bottom:12px}
+.load-box h1{font-size:1.4rem;margin-bottom:6px;color:var(--green)}
+.load-box p{color:var(--muted);font-size:.9rem;margin-bottom:28px;line-height:1.6}
+.file-row{display:flex;flex-direction:column;gap:12px;margin-bottom:20px}
+.file-pick{border:2px dashed var(--border);border-radius:10px;padding:16px;cursor:pointer;transition:all .15s;position:relative}
+.file-pick:hover{border-color:var(--green-l);background:var(--green-p)}
+.file-pick.loaded{border-color:var(--green);background:#f0fff4;border-style:solid}
+.file-pick label{display:flex;align-items:center;gap:10px;cursor:pointer;font-size:.88rem;font-weight:600}
+.file-pick input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%}
+.file-pick .status{font-size:.75rem;color:var(--muted);margin-top:4px}
+.file-pick.loaded .status{color:var(--green)}
+.load-btn{width:100%;padding:13px;background:var(--green);color:white;border:none;border-radius:10px;font-size:1rem;font-weight:700;cursor:pointer;transition:background .15s}
+.load-btn:hover{background:#1b4332}
+.load-btn:disabled{background:#aaa;cursor:not-allowed}
+
+/* HEADER */
+header{background:var(--green);color:white;padding:0 20px;display:flex;align-items:center;gap:14px;height:56px;box-shadow:0 2px 8px rgba(0,0,0,.2);position:sticky;top:0;z-index:50}
+header h1{font-size:1.1rem;font-weight:700}
+header .subtitle{font-size:.78rem;opacity:.65}
+header .spacer{flex:1}
+.reload-btn{background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);color:white;padding:5px 12px;border-radius:7px;cursor:pointer;font-size:.78rem;transition:background .15s}
+.reload-btn:hover{background:rgba(255,255,255,.25)}
+.data-info{font-size:.72rem;opacity:.6}
+.unit-toggle{display:flex;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.3);border-radius:7px;overflow:hidden}
+.unit-btn{background:none;border:none;color:white;padding:5px 12px;cursor:pointer;font-size:.78rem;opacity:.7;transition:all .15s}
+.unit-btn.active{background:rgba(255,255,255,.9);color:var(--green);opacity:1;font-weight:700}
+
+/* NAV */
+nav{background:white;border-bottom:1px solid var(--border);display:flex;overflow-x:auto;position:sticky;top:56px;z-index:40}
+nav button{padding:13px 20px;border:none;background:none;cursor:pointer;font-size:.88rem;font-weight:500;color:var(--muted);white-space:nowrap;border-bottom:3px solid transparent;transition:all .15s;display:flex;align-items:center;gap:6px}
+nav button:hover{color:var(--green)}
+nav button.active{color:var(--green);border-bottom-color:var(--green)}
+
+/* MAIN */
+main{max-width:1200px;margin:0 auto;padding:20px 14px}
+.page{display:none}
+.page.active{display:block}
+.page-title{font-size:1.25rem;font-weight:700;margin-bottom:3px}
+.page-sub{font-size:.84rem;color:var(--muted);margin-bottom:18px}
+
+/* TOOLBAR */
+.toolbar{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap;align-items:center}
+.s-input{flex:1;min-width:200px;padding:8px 13px;border:1px solid var(--border);border-radius:8px;font-size:.88rem;outline:none}
+.s-input:focus{border-color:var(--green-l)}
+.f-btn{padding:7px 13px;border:1px solid var(--border);border-radius:8px;background:white;cursor:pointer;font-size:.8rem;color:var(--muted);transition:all .15s;white-space:nowrap}
+.f-btn.on{background:var(--green);color:white;border-color:var(--green)}
+.count{font-size:.78rem;color:var(--muted);margin-bottom:10px}
+
+/* CARDS */
+.card-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+.card{background:white;border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden;cursor:pointer;transition:transform .15s,box-shadow .15s}
+.card:hover{transform:translateY(-2px);box-shadow:0 6px 20px rgba(0,0,0,.13)}
+.card-img{height:150px;object-fit:cover;width:100%;background:#e9ecef;display:flex;align-items:center;justify-content:center;font-size:2.5rem;color:#ccc}
+.card-img img{width:100%;height:100%;object-fit:cover}
+.card-body{padding:14px}
+.card-body h3{font-size:.92rem;font-weight:700;margin-bottom:4px;line-height:1.35}
+.card-body .keuken{font-size:.75rem;color:var(--muted);margin-bottom:8px}
+.card-meta{display:flex;gap:6px;flex-wrap:wrap}
+
+/* BADGES */
+.badge{display:inline-flex;align-items:center;padding:2px 8px;border-radius:20px;font-size:.7rem;font-weight:600;white-space:nowrap}
+.b-fase1{background:var(--green-p);color:var(--green)}
+.b-fase2{background:#fff3cd;color:var(--yellow)}
+.b-fase2plus{background:#ffe8d6;color:#c25e1a}
+.b-nee{background:#f8d7da;color:var(--red)}
+.b-cat{background:#e9ecef;color:#495057}
+.b-tijd{background:#e8f4f8;color:#0077b6}
+.b-gi-laag{background:var(--green-p);color:var(--green)}
+.b-gi-mid{background:#fff3cd;color:var(--yellow)}
+.b-gi-hoog{background:#f8d7da;color:var(--red)}
+
+/* MODAL */
+.overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:200;align-items:flex-start;justify-content:center;padding:20px;overflow-y:auto}
+.overlay.open{display:flex}
+.modal{background:white;border-radius:14px;max-width:640px;width:100%;margin:auto;position:relative;overflow:hidden}
+.modal-img{width:100%;height:200px;object-fit:cover;background:#e9ecef;display:flex;align-items:center;justify-content:center;font-size:3rem;color:#ccc}
+.modal-img img{width:100%;height:100%;object-fit:cover}
+.modal-body{padding:22px}
+.modal-close{position:absolute;top:12px;right:14px;background:rgba(0,0,0,.4);border:none;color:white;width:30px;height:30px;border-radius:50%;cursor:pointer;font-size:1rem;display:flex;align-items:center;justify-content:center;z-index:5}
+.modal h2{font-size:1.15rem;font-weight:700;margin-bottom:4px}
+.modal .modal-meta{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 14px}
+.modal section{margin-bottom:16px}
+.modal section h4{font-size:.75rem;text-transform:uppercase;letter-spacing:.5px;color:var(--muted);margin-bottom:8px;font-weight:700}
+.modal .aanpassing{background:#f0fff4;border-left:3px solid var(--green);padding:10px 12px;border-radius:0 8px 8px 0;font-size:.85rem;line-height:1.6;margin-bottom:14px}
+.ing-lines{font-size:.85rem;line-height:1.9;white-space:pre-wrap}
+.ing-list{font-size:.85rem;line-height:1.5}
+.ing-list .ing-sectie{font-weight:700;margin:10px 0 4px;color:var(--green)}
+.ing-list .ing-sectie:first-child{margin-top:0}
+.ing-list .ing-row{padding:2px 0}
+.ing-list .ing-opt{color:var(--muted);font-size:.78rem}
+.stap-list{padding-left:16px;font-size:.87rem;line-height:1.8}
+.allergen-warn{background:#fff8e1;border-left:3px solid var(--orange);padding:8px 12px;border-radius:0 8px 8px 0;font-size:.82rem}
+
+/* WIZARD */
+.wiz-steps{display:flex;gap:0;margin-bottom:24px;background:white;border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
+.wiz-step{flex:1;text-align:center;padding:14px 8px;font-size:.8rem;color:var(--muted);border-bottom:3px solid transparent;transition:all .15s}
+.wiz-step.active{color:var(--green);border-bottom-color:var(--green);font-weight:700}
+.wiz-step.done{color:var(--green-l);border-bottom-color:var(--green-l)}
+.wiz-num{display:inline-block;width:20px;height:20px;border-radius:50%;background:var(--border);color:white;font-size:.72rem;line-height:20px;margin-right:5px;font-weight:700}
+.wiz-step.active .wiz-num{background:var(--green)}
+.wiz-step.done .wiz-num{background:var(--green-l)}
+.wiz-panel{display:none}
+.wiz-panel.active{display:block}
+.wbox{background:white;border-radius:var(--r);box-shadow:var(--shadow);padding:22px}
+.form-group{margin-bottom:16px}
+.form-group label{display:block;font-size:.85rem;font-weight:700;margin-bottom:6px}
+.form-group select{width:100%;padding:8px 12px;border:1px solid var(--border);border-radius:8px;font-size:.88rem;outline:none}
+.cb-group{display:flex;flex-wrap:wrap;gap:8px}
+.cb-label{display:flex;align-items:center;gap:6px;padding:6px 12px;border:1px solid var(--border);border-radius:8px;cursor:pointer;font-size:.82rem;user-select:none;transition:all .15s}
+.cb-label:hover{border-color:var(--green-l)}
+.cb-label input{accent-color:var(--green)}
+.btn{padding:9px 18px;border-radius:8px;font-size:.88rem;font-weight:700;cursor:pointer;border:none;transition:all .15s;display:inline-flex;align-items:center;gap:6px}
+.btn-p{background:var(--green);color:white}
+.btn-p:hover{background:#1b4332}
+.btn-s{background:white;color:var(--green);border:1.5px solid var(--green)}
+.btn-s:hover{background:var(--green-p)}
+.btn-row{display:flex;gap:10px;margin-top:20px}
+
+/* MENU GRID */
+.menu-wrap{overflow-x:auto;margin-bottom:16px}
+.menu-grid{display:grid;gap:3px;min-width:700px}
+.mh{background:var(--green);color:white;padding:8px 5px;text-align:center;border-radius:6px;font-size:.75rem;font-weight:700}
+.ml{background:#f0f0f0;padding:7px 10px;border-radius:6px;font-size:.78rem;font-weight:700;color:var(--muted);display:flex;align-items:center}
+.mc{background:white;border:1px solid var(--border);border-radius:6px;padding:7px;min-height:64px;display:flex;flex-direction:column;justify-content:space-between;gap:4px}
+.mc span{font-size:.72rem;line-height:1.3;display:block}
+.mc-fase{font-size:.6rem;font-weight:600;padding:1px 5px;border-radius:10px;align-self:flex-start}
+.mc button{font-size:.65rem;padding:2px 7px;border-radius:4px;border:1px solid var(--green-l);background:none;color:var(--green);cursor:pointer;align-self:flex-start}
+.mc button:hover{background:var(--green-p)}
+.swap-list{list-style:none;padding:0;max-height:60vh;overflow-y:auto}
+.swap-list li{padding:10px 14px;border:1px solid var(--border);border-radius:8px;margin-bottom:7px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px;transition:all .15s}
+.swap-list li:hover{border-color:var(--green);background:var(--green-p)}
+.swap-list li .sn{font-size:.85rem;font-weight:600}
+.swap-list li .sk{font-size:.75rem;color:var(--muted)}
+
+/* BOODSCHAPPEN */
+.groc-cat{margin-bottom:20px}
+.groc-cat h3{font-size:.88rem;font-weight:700;color:var(--green);padding-bottom:5px;border-bottom:2px solid var(--green-p);margin-bottom:10px}
+.groc-item{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid #f5f5f5}
+.groc-item input{width:17px;height:17px;accent-color:var(--green);flex-shrink:0;cursor:pointer}
+.groc-item label{flex:1;font-size:.85rem;cursor:pointer;transition:color .15s}
+.groc-item label.chk{text-decoration:line-through;color:#bbb}
+
+/* INGREDIËNTEN TABEL */
+.ing-wrap{overflow-x:auto}
+.ing-table{width:100%;border-collapse:collapse;font-size:.82rem;background:white;border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
+.ing-table th{background:var(--green);color:white;padding:10px 12px;text-align:left;font-size:.78rem;white-space:nowrap}
+.ing-table td{padding:9px 12px;border-bottom:1px solid #f0f0f0;vertical-align:middle}
+.ing-table tr:hover td{background:#f9fffc}
+.gi-bar{height:5px;border-radius:3px;margin-top:3px;max-width:80px}
+.all-tags{display:flex;flex-wrap:wrap;gap:3px}
+.all-tag{background:#fff3cd;color:var(--yellow);padding:1px 6px;border-radius:10px;font-size:.68rem}
+.alt-box{background:#f0fff4;padding:5px 8px;border-radius:6px;font-size:.75rem;line-height:1.4;color:#1b4332}
+
+/* EMPTY / INFO */
+.empty{text-align:center;padding:48px 20px;color:var(--muted)}
+.empty .ei{font-size:3rem;margin-bottom:12px}
+.stat-row{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+.stat{background:white;border-radius:var(--r);padding:14px 20px;box-shadow:var(--shadow);flex:1;min-width:120px;text-align:center}
+.stat .n{font-size:1.6rem;font-weight:800;color:var(--green)}
+.stat .l{font-size:.75rem;color:var(--muted);margin-top:2px}
+
+/* PAGINATION */
+.pager{display:flex;gap:6px;justify-content:center;margin-top:20px;flex-wrap:wrap}
+.pager button{padding:6px 12px;border:1px solid var(--border);border-radius:7px;background:white;cursor:pointer;font-size:.8rem}
+.pager button.on{background:var(--green);color:white;border-color:var(--green)}
+.pager button:disabled{opacity:.4;cursor:not-allowed}
+</style>
+</head>
+<body>
+
+<!-- LOAD SCREEN -->
+<div id="load-screen">
+  <div class="load-box">
+    <div class="logo">🥗</div>
+    <h1>Yobo — POC</h1>
+    <p>Selecteer het Excel-bestand om de app te starten (dit scherm wordt automatisch overgeslagen als het bestand al online staat).<br>Na aanpassing van het bestand: herlaad de pagina en selecteer opnieuw.</p>
+    <div class="file-row">
+      <div class="file-pick" id="pick1">
+        <label>
+          <span style="font-size:1.4rem">📊</span>
+          <div>
+            <div>Yobo_Database.xlsx</div>
+            <div class="status" id="status1">Nog niet geselecteerd</div>
+          </div>
+          <input type="file" accept=".xlsx,.xls" onchange="loadFile(event,'db')">
+        </label>
+      </div>
+    </div>
+    <button class="load-btn" id="start-btn" disabled onclick="startApp()">Selecteer het bestand om te starten</button>
+  </div>
+</div>
+
+<!-- APP -->
+<header>
+  <div style="font-size:1.5rem">🥗</div>
+  <div>
+    <h1>Yobo</h1>
+    <div class="subtitle">Proof of Concept</div>
+  </div>
+  <div class="spacer"></div>
+  <div class="data-info" id="data-info"></div>
+  <div class="unit-toggle" id="unit-toggle">
+    <button class="unit-btn" data-sys="metric" onclick="setUnitSystem('metric')">Metric</button>
+    <button class="unit-btn" data-sys="imperial" onclick="setUnitSystem('imperial')">Imperial</button>
+  </div>
+  <button class="reload-btn" onclick="resetApp()">↺ Herlaad bestanden</button>
+</header>
+
+<nav>
+  <button class="active" onclick="showPage('recepten',this)">🍽️ Recepten</button>
+  <button onclick="showPage('weekmenu',this)">📅 Weekmenu Wizard</button>
+  <button onclick="showPage('boodschappen',this)">🛒 Boodschappenlijst</button>
+  <button onclick="showPage('ingredienten',this)">🌿 Ingrediënten</button>
+</nav>
+
+<main>
+
+<!-- RECEPTEN -->
+<div id="page-recepten" class="page active">
+  <div class="page-title">Recepten</div>
+  <div class="page-sub">Alle recepten uit de bibliotheek — doorzoekbaar op naam, keuken en Yobo!-fase</div>
+  <div class="stat-row" id="r-stats"></div>
+  <div class="toolbar">
+    <input class="s-input" id="r-zoek" placeholder="🔍 Zoek op naam of ingrediënt..." oninput="filterRecepten()">
+    <select class="s-input" style="flex:0;min-width:0;width:auto" id="r-keuken" onchange="filterRecepten()">
+      <option value="">Alle keukens</option>
+    </select>
+  </div>
+  <div class="toolbar" style="margin-top:-8px">
+    <button class="f-btn on" onclick="setRFase('',this)">Alle fasen</button>
+    <button class="f-btn" onclick="setRFase('Fase 1',this)">✅ Fase 1</button>
+    <button class="f-btn" onclick="setRFase('Fase 2',this)">🟡 Fase 2</button>
+    <button class="f-btn" onclick="setRFase('Fase 2+',this)">🟠 Fase 2+</button>
+  </div>
+  <div class="count" id="r-count"></div>
+  <div class="card-grid" id="r-grid"></div>
+  <div class="pager" id="r-pager"></div>
+</div>
+
+<!-- WEEKMENU -->
+<div id="page-weekmenu" class="page">
+  <div class="page-title">Weekmenu Wizard</div>
+  <div class="page-sub">Stel voorkeuren in en ontvang een persoonlijk weekmenu op basis van de receptenbibliotheek</div>
+  <div class="wiz-steps">
+    <div class="wiz-step active" id="ws1"><span class="wiz-num">1</span>Voorkeuren</div>
+    <div class="wiz-step" id="ws2"><span class="wiz-num">2</span>Weekmenu</div>
+    <div class="wiz-step" id="ws3"><span class="wiz-num">3</span>Bevestigd</div>
+  </div>
+  <div class="wiz-panel active" id="wp1">
+    <div class="wbox">
+      <h3 style="font-size:1rem;margin-bottom:18px">Stap 1 — Jouw voorkeuren</h3>
+      <div class="form-group">
+        <label>Aantal personen</label>
+        <select id="w-pers"><option value="1">1 persoon</option><option value="2" selected>2 personen</option><option value="3">3 personen</option><option value="4">4 personen</option></select>
+      </div>
+      <div class="form-group">
+        <label>Aantal dagen</label>
+        <select id="w-dagen"><option value="5">5 dagen (werkweek)</option><option value="7" selected>7 dagen (volle week)</option></select>
+      </div>
+      <div class="form-group">
+        <label>Maximale bereidingstijd per maaltijd</label>
+        <select id="w-tijd"><option value="999">Geen voorkeur</option><option value="20">Snel (max 20 min)</option><option value="40" selected>Normaal (max 40 min)</option><option value="60">Uitgebreid (max 60 min)</option></select>
+      </div>
+      <div class="form-group">
+        <label>Fase</label>
+        <select id="w-fase"><option value="Fase 1">Alleen Fase 1</option><option value="alle">Fase 1 + Fase 2</option></select>
+      </div>
+      <div class="form-group">
+        <label>Keuken oriëntatie</label>
+        <select id="w-keuken-pref"><option value="">Alle keukens</option></select>
+      </div>
+      <div class="btn-row">
+        <button class="btn btn-p" onclick="generateMenu()">Genereer weekmenu →</button>
+      </div>
+    </div>
+  </div>
+  <div class="wiz-panel" id="wp2">
+    <div class="wbox" style="margin-bottom:14px">
+      <h3 style="font-size:.95rem;margin-bottom:6px">Stap 2 — Weekmenu voorstel</h3>
+      <p style="font-size:.83rem;color:var(--muted);margin-bottom:14px">Klik <strong>Wissel</strong> om een gerecht te vervangen door een fase-conform alternatief.</p>
+      <div class="menu-wrap" id="menu-container"></div>
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-s" onclick="goStep(1)">← Terug</button>
+      <button class="btn btn-p" onclick="goStep(3)">Bevestig weekmenu →</button>
+    </div>
+  </div>
+  <div class="wiz-panel" id="wp3">
+    <div class="wbox" style="text-align:center;padding:36px">
+      <div style="font-size:3rem;margin-bottom:12px">✅</div>
+      <h3 style="font-size:1.05rem;margin-bottom:8px">Weekmenu bevestigd!</h3>
+      <p style="color:var(--muted);font-size:.88rem;margin-bottom:22px">Je boodschappenlijst is automatisch aangemaakt op basis van dit menu.</p>
+      <div class="btn-row" style="justify-content:center">
+        <button class="btn btn-s" onclick="goStep(2)">← Aanpassen</button>
+        <button class="btn btn-p" onclick="showPage('boodschappen',document.querySelector('nav button:nth-child(3)'))">Bekijk boodschappenlijst 🛒</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- BOODSCHAPPEN -->
+<div id="page-boodschappen" class="page">
+  <div class="page-title">Boodschappenlijst</div>
+  <div class="page-sub">Automatisch gegenereerd vanuit het weekmenu — vink af wat je al hebt</div>
+  <div id="boodschap-content">
+    <div class="empty"><div class="ei">🛒</div><p>Genereer eerst een weekmenu via de Weekmenu Wizard.</p></div>
+  </div>
+</div>
+
+<!-- INGREDIËNTEN -->
+<div id="page-ingredienten" class="page">
+  <div class="page-title">Ingrediëntenbibliotheek</div>
+  <div class="page-sub">GI-waarden, Yobo!-fase en allergenen uit de Aziatische keuken</div>
+  <div class="toolbar">
+    <input class="s-input" id="i-zoek" placeholder="🔍 Zoek op naam of categorie..." oninput="filterIng()">
+    <select class="s-input" style="flex:0;min-width:0;width:auto" id="i-cat" onchange="filterIng()">
+      <option value="">Alle categorieën</option>
+    </select>
+  </div>
+  <div class="toolbar" style="margin-top:-8px">
+    <button class="f-btn on" onclick="setIFase('',this)">Alle</button>
+    <button class="f-btn" onclick="setIFase('Fase 1',this)">✅ Fase 1</button>
+    <button class="f-btn" onclick="setIFase('Fase 2',this)">🟡 Fase 2</button>
+    <button class="f-btn" onclick="setIFase('Vermijden',this)">🚫 Vermijden</button>
+  </div>
+  <div class="count" id="i-count"></div>
+  <div class="ing-wrap">
+    <table class="ing-table">
+      <thead><tr>
+        <th>Naam (NL)</th><th>Categorie</th><th>GI</th><th>GL</th><th>GI Klasse</th><th>Fase</th><th>Alternatief</th><th>Allergenen</th>
+      </tr></thead>
+      <tbody id="i-tbody"></tbody>
+    </table>
+  </div>
+  <div class="pager" id="i-pager"></div>
+</div>
+
+</main>
+
+<!-- RECEPT MODAL -->
+<div class="overlay" id="rm" onclick="if(event.target===this)closeRM()">
+  <div class="modal">
+    <button class="modal-close" onclick="closeRM()">✕</button>
+    <div id="rm-img" class="modal-img"></div>
+    <div class="modal-body" id="rm-body"></div>
+  </div>
+</div>
+
+<!-- WISSEL MODAL -->
+<div class="overlay" id="wm" onclick="if(event.target===this)closeWM()">
+  <div class="modal" style="max-width:480px">
+    <button class="modal-close" onclick="closeWM()" style="background:rgba(0,0,0,.3);top:10px;right:12px">✕</button>
+    <div class="modal-body">
+      <h2 style="margin-bottom:14px">Kies een alternatief</h2>
+      <ul class="swap-list" id="wm-list"></ul>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// STATE
+// ============================================================
+let RECEPTEN = [], GI = [], INGREDIENTEN = [];
+let RECIPE_ING_MAP = {};
+let rFase = '', rKeuken = '', rZoek = '';
+let iFase = '', iCat = '', iZoek = '';
+let rPage = 0, iPage = 0;
+const PER_PAGE = 24;
+let weekmenu = {}, wisselTarget = null;
+const loaded = { db: false };
+let wbDB = null;
+const DAGEN = ['Maandag','Dinsdag','Woensdag','Donderdag','Vrijdag','Zaterdag','Zondag'];
+const MEALS = ['Ontbijt','Lunch','Diner'];
+
+// Categorie-volgorde voor de boodschappenlijst = volgorde van kolom A in tabblad "ingredienten"
+function getCategoryOrder() {
+  const order = [];
+  GI.forEach(g => { if (g.cat && !order.includes(g.cat)) order.push(g.cat); });
+  return order;
+}
+function sortByCategoryOrder(entries) {
+  const order = getCategoryOrder();
+  return entries.sort((a, b) => {
+    const ia = order.indexOf(a[0]); const ib = order.indexOf(b[0]);
+    const pa = ia === -1 ? order.length : ia;
+    const pb = ib === -1 ? order.length : ib;
+    if (pa !== pb) return pa - pb;
+    return a[0].localeCompare(b[0]);
+  });
+}
+let unitSystem = localStorage.getItem('yobo_unit') || 'metric';
+const IMPERIAL_LABELS = { g: 'oz', kg: 'lb', ml: 'fl oz', l: 'quart', el: 'tbsp', tl: 'tsp', cup: 'cup' };
+const GRAM_TO_OZ = 0.035274;
+const INKOOP_DEFAULT = {
+  'g': { type: 'gewicht', gram: 1, koopEenheid: 'g', factor: 1 },
+  'kg': { type: 'gewicht', gram: 1000, koopEenheid: 'g', factor: 1000 },
+  'ml': { type: 'volume', gram: 1, koopEenheid: 'ml', factor: 1 },
+  'l': { type: 'volume', gram: 1000, koopEenheid: 'ml', factor: 1000 },
+  'el': { type: 'volume', gram: 15, koopEenheid: 'el', factor: 1 },
+  'tl': { type: 'volume', gram: 5, koopEenheid: 'tl', factor: 1 },
+  'cup': { type: 'volume', gram: 240, koopEenheid: 'cup', factor: 1 },
+  'teen': { type: 'stuk', gram: 5, koopEenheid: 'bol', factor: 10 },
+  'stuk': { type: 'stuk', gram: 80, koopEenheid: 'stuk', factor: 1 },
+  '': { type: 'stuk', gram: 80, koopEenheid: 'stuk', factor: 1 },
+  'handvol': { type: 'stuk', gram: 30, koopEenheid: 'handvol', factor: 1 },
+  'snufje': { type: 'stuk', gram: 1, koopEenheid: 'snufje', factor: 1 },
+  'blaadje': { type: 'stuk', gram: 2, koopEenheid: 'blaadje', factor: 1 },
+  'plak': { type: 'stuk', gram: 20, koopEenheid: 'plak', factor: 1 },
+  'bosje': { type: 'stuk', gram: 50, koopEenheid: 'bosje', factor: 1 },
+  'blik': { type: 'stuk', gram: 400, koopEenheid: 'blik', factor: 1 },
+  'pakje': { type: 'stuk', gram: 250, koopEenheid: 'pakje', factor: 1 },
+  'druppel': { type: 'volume', gram: 0.05, koopEenheid: 'druppel', factor: 1 }
+};
+
+// ============================================================
+// FILE LOADING
+// ============================================================
+function loadFile(e, type) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    const data = new Uint8Array(ev.target.result);
+    const wb = XLSX.read(data, { type: 'array' });
+    wbDB = wb;
+    loaded.db = true;
+    document.getElementById('status1').textContent = '✓ ' + file.name + ' geladen';
+    document.getElementById('pick1').classList.add('loaded');
+    if (loaded.db) {
+      const btn = document.getElementById('start-btn');
+      btn.disabled = false;
+      btn.textContent = '▶ Start de app';
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function startApp() {
+  parseRecepten();
+  parseIngredienten();
+  parseGI();
+  document.getElementById('load-screen').classList.add('hidden');
+  setTimeout(() => document.getElementById('load-screen').remove(), 500);
+  document.getElementById('data-info').textContent = `${RECEPTEN.length} recepten · ${GI.length} ingrediënten`;
+  renderRStats();
+  renderRecepten();
+  renderIngredienten();
+  buildFilters();
+  document.querySelectorAll('.unit-btn').forEach(b => b.classList.toggle('active', b.dataset.sys === unitSystem));
+}
+
+function resetApp() {
+  location.reload();
+}
+
+// Probeer het databasebestand automatisch te laden (werkt als de pagina online staat,
+// bv. via GitHub Pages, met Yobo_Database.xlsx in dezelfde map). Lukt dit niet — bv. omdat
+// de pagina lokaal als bestand is geopend — dan blijft gewoon het handmatige laadscherm staan.
+async function tryAutoLoad() {
+  try {
+    const res = await fetch('Yobo_Database.xlsx');
+    if (!res.ok) return;
+    const buf = await res.arrayBuffer();
+    wbDB = XLSX.read(new Uint8Array(buf), { type: 'array' });
+    startApp();
+  } catch (e) {
+    // stil falen -> laadscherm blijft zichtbaar voor handmatige selectie
+  }
+}
+tryAutoLoad();
+
+// ============================================================
+// PARSE
+// ============================================================
+function parseRecepten() {
+  const ws = wbDB.Sheets['recepten'];
+  const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+  RECEPTEN = rows.slice(1).filter(r => r[1]).map((r, idx) => ({
+    id: idx,
+    nr: r[0], titel: r[1], bronType: r[2], bronNaam: r[3], url: r[4],
+    keuken: r[5], datum: r[6], fase: String(r[7] || ''),
+    opmerkingen: r[8], aanpassing: r[9], allergenen: r[10],
+    allergeenvrij: r[11], ingredienten: r[12], stappen: r[13],
+    porties: r[14], tijd: r[15], kcal: r[16], kj: r[17], foto: r[18]
+  }));
+}
+
+function parseGI() {
+  const ws = wbDB.Sheets['ingredienten'];
+  const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+  GI = rows.slice(1).filter(r => r[1]).map(r => ({
+    cat: r[0], naam: r[1], naamEn: r[2], gi: r[3], gl: r[4],
+    fase: String(r[5] || ''), giKlasse: r[6], keuken: r[7],
+    gebruik: r[8], opmerking: r[9], bron: r[10],
+    alternatief: r[11], altToelichting: r[12], typischGebruik: r[13],
+    allergenen: r[14],
+    basisvoorraad: String(r[15] || '').trim().toLowerCase() === 'ja',
+    koopPer: (r[16] || 'Gewicht').trim ? (r[16] || 'Gewicht') : 'Gewicht',
+    koopEenheid: r[17] || 'g',
+    koopFactor: Number(r[18]) || 1,
+    afrondstap: Number(r[19]) || null
+  }));
+}
+
+function parseIngredienten() {
+  INGREDIENTEN = [];
+  RECIPE_ING_MAP = {};
+  const sheetName = wbDB.SheetNames.find(n => n.trim() === 'recept_ingredienten');
+  if (!sheetName) return; // tabblad ontbreekt nog -> fallback op vrije tekst blijft werken
+  const ws = wbDB.Sheets[sheetName];
+  const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+  const toNum = v => (v === '' || v === null || v === undefined) ? null : Number(v);
+  INGREDIENTEN = rows.slice(1).filter(r => r[0]).map(r => ({
+    receptId: String(r[0]).trim(),
+    receptNaam: r[1],
+    sectie: r[2],
+    ingredient: r[3],
+    aMinM: toNum(r[4]), aMaxM: toNum(r[5]), eenheidM: r[6],
+    aMinI: toNum(r[7]), aMaxI: toNum(r[8]), eenheidI: r[9],
+    portiesRecept: toNum(r[10]),
+    ppMinM: toNum(r[11]), ppMaxM: toNum(r[12]),
+    ppMinI: toNum(r[13]), ppMaxI: toNum(r[14]),
+    optioneel: r[15], opmerking: r[16], origineel: r[17]
+  }));
+  INGREDIENTEN.forEach(row => {
+    if (!RECIPE_ING_MAP[row.receptId]) RECIPE_ING_MAP[row.receptId] = [];
+    RECIPE_ING_MAP[row.receptId].push(row);
+  });
+}
+
+// ============================================================
+// EENHEID (METRIC / IMPERIAL)
+// ============================================================
+function setUnitSystem(sys) {
+  unitSystem = sys;
+  localStorage.setItem('yobo_unit', sys);
+  document.querySelectorAll('.unit-btn').forEach(b => b.classList.toggle('active', b.dataset.sys === sys));
+  if (document.getElementById('rm').classList.contains('open') && window.__openReceptId != null) openRecept(window.__openReceptId);
+  if (document.getElementById('page-boodschappen').classList.contains('active')) generateBoodschappenlijst();
+}
+
+function fmtNum(n) {
+  if (n === null || n === undefined || isNaN(n)) return '';
+  const r = Math.round(n * 100) / 100;
+  return r.toLocaleString('nl-NL', { maximumFractionDigits: 2 });
+}
+function fmtQty(min, max) {
+  if (min === null && max === null) return '';
+  if (min === null) min = max;
+  if (max === null) max = min;
+  if (Math.round(min * 100) === Math.round(max * 100)) return fmtNum(min);
+  return `${fmtNum(min)}–${fmtNum(max)}`;
+}
+function ingredientLineHTML(row) {
+  const imp = unitSystem === 'imperial';
+  const eenheid = imp ? row.eenheidI : row.eenheidM;
+  const qty = fmtQty(imp ? row.aMinI : row.aMinM, imp ? row.aMaxI : row.aMaxM);
+  const optTag = row.optioneel === 'Ja' ? ` <span class="ing-opt">(optioneel)</span>` : '';
+  const opm = row.opmerking ? ` <span class="ing-opt">(${row.opmerking})</span>` : '';
+  const qtyStr = [qty, eenheid].filter(Boolean).join(' ');
+  return `${qtyStr ? qtyStr + ' ' : ''}${row.ingredient}${optTag}${opm}`;
+}
+
+function normalizeName(s) {
+  return (s || '').toString().toLowerCase().replace(/\([^)]*\)/g, '').trim();
+}
+function escapeRegex(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+function isStaple(naam) {
+  const g = findGIMatch(naam);
+  return !!(g && g.basisvoorraad);
+}
+
+// Zoekt de best passende GI-regel op basis van hele woorden (niet los-substring, dat gaf false
+// positives zoals "ei" dat matchte binnen "lo mein noedels").
+function findGIMatch(ingNaam) {
+  const ing = normalizeName(ingNaam);
+  if (!ing) return null;
+  let best = GI.find(g => normalizeName(g.naam) === ing);
+  if (best) return best;
+  best = GI.find(g => {
+    const gn = normalizeName(g.naam);
+    if (!gn) return false;
+    const reGn = new RegExp('\\b' + escapeRegex(gn) + '\\b', 'i');
+    const reIng = new RegExp('\\b' + escapeRegex(ing) + '\\b', 'i');
+    return reGn.test(ing) || reIng.test(gn);
+  });
+  return best || null;
+}
+
+function buildFilters() {
+  // Recept keuken
+  const keukens = [...new Set(RECEPTEN.map(r => r.keuken).filter(Boolean))].sort();
+  const rk = document.getElementById('r-keuken');
+  keukens.forEach(k => { const o = document.createElement('option'); o.value = k; o.textContent = k; rk.appendChild(o); });
+  const wk = document.getElementById('w-keuken-pref');
+  keukens.forEach(k => { const o = document.createElement('option'); o.value = k; o.textContent = k; wk.appendChild(o); });
+  // GI categorie
+  const cats = [...new Set(GI.map(i => i.cat).filter(Boolean))].sort();
+  const ic = document.getElementById('i-cat');
+  cats.forEach(c => { const o = document.createElement('option'); o.value = c; o.textContent = c; ic.appendChild(o); });
+}
+
+// ============================================================
+// RECEPTEN PAGE
+// ============================================================
+function faseBadge(fase) {
+  if (!fase) return '';
+  if (fase.includes('1')) return `<span class="badge b-fase1">${fase}</span>`;
+  if (fase === 'Fase 2') return `<span class="badge b-fase2">${fase}</span>`;
+  if (fase.includes('2+')) return `<span class="badge b-fase2plus">${fase}</span>`;
+  if (fase === 'Vermijden') return `<span class="badge b-nee">${fase}</span>`;
+  return `<span class="badge b-cat">${fase}</span>`;
+}
+
+function faseClass(fase) {
+  if (!fase) return '';
+  if (fase.includes('1')) return 'b-fase1';
+  if (fase === 'Fase 2') return 'b-fase2';
+  if (fase.includes('2+')) return 'b-fase2plus';
+  return 'b-nee';
+}
+
+function renderRStats() {
+  const f1 = RECEPTEN.filter(r => r.fase && r.fase.includes('1')).length;
+  const f2 = RECEPTEN.filter(r => r.fase === 'Fase 2').length;
+  const f2p = RECEPTEN.filter(r => r.fase && r.fase.includes('2+')).length;
+  document.getElementById('r-stats').innerHTML = `
+    <div class="stat"><div class="n">${RECEPTEN.length}</div><div class="l">Totaal recepten</div></div>
+    <div class="stat"><div class="n" style="color:var(--green)">${f1}</div><div class="l">Fase 1</div></div>
+    <div class="stat"><div class="n" style="color:var(--yellow)">${f2}</div><div class="l">Fase 2</div></div>
+    <div class="stat"><div class="n" style="color:#c25e1a">${f2p}</div><div class="l">Fase 2+</div></div>
+  `;
+}
+
+function getFilteredRecepten() {
+  const zoek = document.getElementById('r-zoek').value.toLowerCase();
+  const keuken = document.getElementById('r-keuken').value;
+  return RECEPTEN.filter(r => {
+    const mFase = !rFase || r.fase === rFase;
+    const mKeuken = !keuken || r.keuken === keuken;
+    const mZoek = !zoek || r.titel.toLowerCase().includes(zoek) ||
+      (r.ingredienten && r.ingredienten.toLowerCase().includes(zoek)) ||
+      (r.keuken && r.keuken.toLowerCase().includes(zoek));
+    return mFase && mKeuken && mZoek;
+  });
+}
+
+function renderRecepten() {
+  const list = getFilteredRecepten();
+  const total = list.length;
+  const pages = Math.ceil(total / PER_PAGE);
+  if (rPage >= pages) rPage = 0;
+  const slice = list.slice(rPage * PER_PAGE, (rPage + 1) * PER_PAGE);
+  document.getElementById('r-count').textContent = `${total} recept${total!==1?'en':''} gevonden`;
+
+  const grid = document.getElementById('r-grid');
+  if (!slice.length) {
+    grid.innerHTML = '<div class="empty" style="grid-column:1/-1"><div class="ei">🔍</div><p>Geen recepten gevonden.</p></div>';
+    document.getElementById('r-pager').innerHTML = '';
+    return;
+  }
+
+  grid.innerHTML = slice.map(r => {
+    const imgHtml = r.foto
+      ? `<div class="card-img"><img src="${r.foto}" alt="${r.titel}" onerror="this.parentElement.innerHTML='🍽️'"></div>`
+      : `<div class="card-img">🍽️</div>`;
+    const t = r.tijd ? `<span class="badge b-tijd">⏱ ${r.tijd} min</span>` : '';
+    const p = r.porties ? `<span class="badge b-cat">👤 ${r.porties}</span>` : '';
+    return `<div class="card" onclick="openRecept(${r.id})">
+      ${imgHtml}
+      <div class="card-body">
+        <h3>${r.titel}</h3>
+        <div class="keuken">${r.keuken || ''} ${r.bronNaam ? '· ' + r.bronNaam : ''}</div>
+        <div class="card-meta">${faseBadge(r.fase)} ${t} ${p}</div>
+      </div>
+    </div>`;
+  }).join('');
+
+  // Pager
+  const pg = document.getElementById('r-pager');
+  if (pages <= 1) { pg.innerHTML = ''; return; }
+  let ph = `<button onclick="rGo(${rPage-1})" ${rPage===0?'disabled':''}>‹</button>`;
+  for (let i=0;i<pages;i++) {
+    if (i===0||i===pages-1||Math.abs(i-rPage)<=1) ph+=`<button class="${i===rPage?'on':''}" onclick="rGo(${i})">${i+1}</button>`;
+    else if (Math.abs(i-rPage)===2) ph+='<button disabled>…</button>';
+  }
+  ph+=`<button onclick="rGo(${rPage+1})" ${rPage===pages-1?'disabled':''}>›</button>`;
+  pg.innerHTML = ph;
+}
+
+function rGo(p) { rPage=p; renderRecepten(); window.scrollTo(0,0); }
+
+function setRFase(f, btn) {
+  rFase = f; rPage = 0;
+  document.querySelectorAll('#page-recepten .f-btn').forEach(b=>b.classList.remove('on'));
+  btn.classList.add('on');
+  renderRecepten();
+}
+function filterRecepten() { rPage=0; renderRecepten(); }
+
+function openRecept(id) {
+  window.__openReceptId = id;
+  const r = RECEPTEN[id];
+  const imgHtml = r.foto
+    ? `<img src="${r.foto}" alt="${r.titel}" style="width:100%;height:100%;object-fit:cover" onerror="this.parentElement.innerHTML='<span style=font-size:3rem>🍽️</span>'">`
+    : '<span style="font-size:3rem">🍽️</span>';
+  document.getElementById('rm-img').innerHTML = imgHtml;
+
+  const stapLines = r.stappen ? r.stappen.split('\n').filter(l=>l.trim()) : [];
+
+  let ingHtml;
+  try {
+    const ingRows = RECIPE_ING_MAP[String(r.nr).trim()] || [];
+    if (ingRows.length) {
+      const sections = {};
+      const order = [];
+      ingRows.forEach(row => {
+        const key = row.sectie || '';
+        if (!sections[key]) { sections[key] = []; order.push(key); }
+        sections[key].push(row);
+      });
+      ingHtml = `<div class="ing-list">` + order.map(sec => {
+        const title = sec ? `<div class="ing-sectie">${sec}</div>` : '';
+        const items = sections[sec].map(row => `<div class="ing-row">${ingredientLineHTML(row)}</div>`).join('');
+        return title + items;
+      }).join('') + `</div>`;
+    } else {
+      throw new Error('geen structured rows');
+    }
+  } catch (e) {
+    // val terug op de vrije-tekst kolom als de Ingrediënten-tab niet matcht of ontbreekt
+    const ingLines = r.ingredienten ? r.ingredienten.split('\n').filter(l=>l.trim()) : [];
+    ingHtml = `<div class="ing-lines">${ingLines.join('\n') || '—'}</div>`;
+  }
+
+  const allergenenHtml = r.allergenen && r.allergenen !== 'Geen bekende allergenen'
+    ? `<div class="allergen-warn">⚠️ <strong>Allergenen:</strong> ${r.allergenen}</div>`
+    : '<span style="font-size:.8rem;color:var(--muted)">Geen bekende allergenen</span>';
+
+  const aanpassingHtml = r.aanpassing
+    ? `<div class="aanpassing">💡 ${r.aanpassing}</div>`
+    : '';
+
+  const metaHtml = [
+    faseBadge(r.fase),
+    r.keuken ? `<span class="badge b-cat">🌏 ${r.keuken}</span>` : '',
+    r.tijd ? `<span class="badge b-tijd">⏱ ${r.tijd} min</span>` : '',
+    r.porties ? `<span class="badge b-cat">👤 ${r.porties} pers.</span>` : '',
+    r.kcal ? `<span class="badge b-cat">🔥 ${r.kcal} kcal</span>` : '',
+    r.url ? `<a href="${r.url}" target="_blank" style="font-size:.78rem;color:var(--green)">🔗 Bron</a>` : ''
+  ].filter(Boolean).join('');
+
+  document.getElementById('rm-body').innerHTML = `
+    <h2>${r.titel}</h2>
+    <div class="modal-meta">${metaHtml}</div>
+    ${aanpassingHtml}
+    ${r.opmerkingen ? `<p style="font-size:.84rem;color:var(--muted);margin-bottom:12px">${r.opmerkingen}</p>` : ''}
+    <section>
+      <h4>Ingrediënten</h4>
+      ${ingHtml}
+    </section>
+    <section>
+      <h4>Bereidingswijze</h4>
+      <ol class="stap-list">${stapLines.map(s=>s.replace(/^\d+\.\s*/,'')).map(s=>`<li>${s}</li>`).join('')}</ol>
+    </section>
+    <section>
+      <h4>Allergeneninformatie</h4>
+      ${allergenenHtml}
+    </section>
+  `;
+  document.getElementById('rm').classList.add('open');
+}
+function closeRM() { document.getElementById('rm').classList.remove('open'); }
+
+// ============================================================
+// WEEKMENU WIZARD
+// ============================================================
+function getMenuRecepten() {
+  const fase = document.getElementById('w-fase').value;
+  const keuken = document.getElementById('w-keuken-pref').value;
+  const maxTijd = parseInt(document.getElementById('w-tijd').value);
+  return RECEPTEN.filter(r => {
+    const faseOk = fase === 'alle'
+      ? (r.fase && (r.fase.includes('1') || r.fase === 'Fase 2'))
+      : (r.fase && r.fase.includes('1'));
+    const keukenOk = !keuken || r.keuken === keuken;
+    const tijdOk = !r.tijd || r.tijd <= maxTijd;
+    return faseOk && keukenOk && tijdOk;
+  });
+}
+
+function generateMenu() {
+  const pool = getMenuRecepten();
+  if (pool.length < 3) {
+    alert('Te weinig recepten gevonden voor deze filters. Pas je voorkeuren aan.');
+    return;
+  }
+  const dagen = parseInt(document.getElementById('w-dagen').value);
+  const shuffled = [...pool].sort(() => Math.random() - .5);
+  weekmenu = {};
+  for (let d = 0; d < dagen; d++) {
+    weekmenu[d] = {
+      Ontbijt: shuffled[(d * 3) % shuffled.length],
+      Lunch:   shuffled[(d * 3 + 1) % shuffled.length],
+      Diner:   shuffled[(d * 3 + 2) % shuffled.length]
+    };
+  }
+  renderMenuGrid();
+  goStep(2);
+}
+
+function renderMenuGrid() {
+  const dagen = parseInt(document.getElementById('w-dagen').value);
+  let html = `<div class="menu-grid" style="grid-template-columns:90px repeat(${dagen},1fr)">`;
+  html += `<div class="mh"></div>`;
+  for (let d=0;d<dagen;d++) html += `<div class="mh">${DAGEN[d].substring(0,2)}</div>`;
+  MEALS.forEach(m => {
+    html += `<div class="ml">${m}</div>`;
+    for (let d=0;d<dagen;d++) {
+      const r = weekmenu[d]?.[m];
+      const fc = r ? faseClass(r.fase) : '';
+      html += `<div class="mc">
+        <span class="mc-fase ${fc}">${r?.fase||''}</span>
+        <span>${r ? r.titel : '—'}</span>
+        <button onclick="openWissel(${d},'${m}')">Wissel</button>
+      </div>`;
+    }
+  });
+  html += '</div>';
+  document.getElementById('menu-container').innerHTML = html;
+}
+
+function openWissel(dag, maaltijd) {
+  wisselTarget = { dag, maaltijd };
+  const pool = getMenuRecepten();
+  const cur = weekmenu[dag]?.[maaltijd];
+  const alts = pool.filter(r => r.id !== cur?.id);
+  document.getElementById('wm-list').innerHTML = alts.length
+    ? alts.slice(0,30).map(r => `
+      <li onclick="wisselGerecht(${r.id})">
+        <div><div class="sn">${r.titel}</div><div class="sk">${r.keuken||''} · ${r.fase||''}</div></div>
+        <span class="badge b-tijd">${r.tijd ? r.tijd+' min' : '?'}</span>
+      </li>
+    `).join('')
+    : '<li style="color:var(--muted);cursor:default">Geen alternatieven gevonden</li>';
+  document.getElementById('wm').classList.add('open');
+}
+
+function wisselGerecht(id) {
+  const { dag, maaltijd } = wisselTarget;
+  weekmenu[dag][maaltijd] = RECEPTEN[id];
+  renderMenuGrid();
+  closeWM();
+}
+function closeWM() { document.getElementById('wm').classList.remove('open'); }
+
+function goStep(n) {
+  [1,2,3].forEach(s => {
+    document.getElementById(`wp${s}`).classList.toggle('active', s===n);
+    const el = document.getElementById(`ws${s}`);
+    el.classList.remove('active','done');
+    if (s < n) el.classList.add('done');
+    if (s === n) el.classList.add('active');
+  });
+}
+
+// ============================================================
+// BOODSCHAPPENLIJST
+// ============================================================
+function generateBoodschappenlijst() {
+  if (!Object.keys(weekmenu).length) return;
+  const personen = parseInt(document.getElementById('w-pers').value)||2;
+  const imp = unitSystem === 'imperial';
+  const hasStructured = Object.keys(RECIPE_ING_MAP).length > 0;
+
+  if (!hasStructured) {
+    // Fallback: geen Ingrediënten-tabblad gevonden, gebruik de oude vrije-tekst methode
+    return generateBoodschappenlijstFallback(personen);
+  }
+
+  try {
+    generateBoodschappenlijstStructured(personen, imp);
+  } catch (e) {
+    console.error('Boodschappenlijst (structured) faalde, val terug op vrije tekst:', e);
+    generateBoodschappenlijstFallback(personen);
+  }
+}
+
+function generateBoodschappenlijstStructured(personen, imp) {
+  // Stap 1: verzamel per canonieke ingrediëntnaam alle losse bijdrages (nog niet optellen,
+  // want eenheden kunnen verschillen per recept — bv. "tl gember" vs "el gember" vs "gember").
+  const mainBuckets = {};
+  const optBuckets = {};
+
+  Object.values(weekmenu).forEach(dag => {
+    Object.values(dag).forEach(r => {
+      if (!r) return;
+      const rows = RECIPE_ING_MAP[r.nr];
+      if (!rows || !rows.length) return;
+      rows.forEach(row => {
+        const rawNaam = (row.ingredient || '').trim();
+        if (!rawNaam) return;
+        if (isStaple(rawNaam)) return; // basisvoorraad -> niet op de lijst
+
+        const giMatch = findGIMatch(rawNaam);
+        const canonicalNaam = giMatch ? giMatch.naam : rawNaam;
+        const key = canonicalNaam.toLowerCase();
+        const unit = (row.eenheidM || '').toLowerCase();
+        // gebruik de max-waarde per portie zodat je niet te weinig inkoopt
+        const pp = row.ppMaxM ?? row.ppMinM;
+        const qty = (pp !== null && pp !== undefined) ? pp * personen : null;
+
+        const bucket = row.optioneel === 'Ja' ? optBuckets : mainBuckets;
+        if (!bucket[key]) bucket[key] = { naam: canonicalNaam, cat: giMatch ? giMatch.cat : null, gi: giMatch, contributions: [], count: 0 };
+        bucket[key].count++;
+        bucket[key].contributions.push({ unit, qty });
+      });
+    });
+  });
+
+  // Stap 2: per ingrediënt de bijdrages samenvoegen tot 1 koopbare regel, op basis van het
+  // koopprofiel uit de GI-tabel (Koop per / Koopeenheid / Koopfactor / Afrondstap). Zonder
+  // GI-match (onbekend ingrediënt) valt terug op generieke eenheid-gebaseerde logica.
+  const PLURAL = { bol: 'bollen', bosje: "bosjes", pakje: 'pakjes', blaadje: 'blaadjes', blik: 'blikken', snufje: 'snufjes' };
+  const pluralUnit = (u, n) => n <= 1 ? u : (PLURAL[u] || (u + "'s"));
+
+  const resolveBucket = b => {
+    const withQty = b.contributions.filter(c => c.qty != null);
+    if (!withQty.length) return [''];
+
+    const gi = b.gi;
+    const koopPer = gi ? (gi.koopPer || 'Gewicht') : null;
+
+    if (gi && koopPer === 'Stuk') {
+      // alle bijdrages tellen als 'recepteenheden', ongeacht letterlijke eenheid (stuk/teen/blanco)
+      const total = withQty.reduce((s, c) => s + c.qty, 0);
+      const factor = gi.koopFactor || 1;
+      const n = Math.max(1, Math.ceil(total / factor));
+      const eenheid = gi.koopEenheid || 'stuk';
+      return [eenheid === 'stuk' ? `${n}` : `${n} ${pluralUnit(eenheid, n)}`];
+    }
+
+    if (gi && (koopPer === 'Gewicht' || koopPer === 'Volume')) {
+      let total = 0;
+      withQty.forEach(c => {
+        const cfg = INKOOP_DEFAULT[c.unit] !== undefined ? INKOOP_DEFAULT[c.unit] : INKOOP_DEFAULT[''];
+        total += (cfg.gram || 1) * c.qty;
+      });
+      const step = gi.afrondstap || (koopPer === 'Gewicht' ? 25 : 10);
+      let rounded = Math.round(total / step) * step;
+      if (rounded <= 0 && total > 0) rounded = step;
+      if (koopPer === 'Gewicht') {
+        if (imp) {
+          const oz = rounded * GRAM_TO_OZ;
+          return [oz >= 16 ? `${fmtNum(oz / 16)} lb` : `${fmtNum(oz)} oz`];
+        }
+        return [rounded >= 1000 ? `${fmtNum(rounded / 1000)} kg` : `${fmtNum(rounded)} g`];
+      } else {
+        if (imp) {
+          const floz = rounded * 0.033814;
+          return [floz >= 32 ? `${fmtNum(floz / 32)} quart` : `${fmtNum(floz)} fl oz`];
+        }
+        return [rounded >= 1000 ? `${fmtNum(rounded / 1000)} l` : `${fmtNum(rounded)} ml`];
+      }
+    }
+
+    // fallback: geen GI-match -> generieke eenheid-gebaseerde logica (met teen-uitzondering)
+    const teenContribs = withQty.filter(c => c.unit === 'teen');
+    const otherContribs = withQty.filter(c => c.unit !== 'teen');
+    const lines = [];
+
+    if (teenContribs.length) {
+      const totalTeen = teenContribs.reduce((s, c) => s + c.qty, 0);
+      const cfg = INKOOP_DEFAULT.teen;
+      const n = Math.max(1, Math.ceil(totalTeen / (cfg.factor || 10)));
+      lines.push(`${n} ${pluralUnit(cfg.koopEenheid, n)}`);
+    }
+
+    if (otherContribs.length) {
+      const unitsUsed = [...new Set(otherContribs.map(c => c.unit))];
+      if (unitsUsed.length === 1) {
+        const unit = unitsUsed[0];
+        const total = otherContribs.reduce((s, c) => s + c.qty, 0);
+        if (unit === '' || unit === 'stuk') {
+          lines.push(`${Math.max(1, Math.ceil(total))}`);
+        } else {
+          const label = imp ? (IMPERIAL_LABELS[unit] || unit) : unit;
+          const factor = imp ? (unit === 'g' ? GRAM_TO_OZ : (unit === 'kg' ? GRAM_TO_OZ * 1000 : (unit === 'ml' ? 0.033814 : (unit === 'l' ? 33.814 : 1)))) : 1;
+          lines.push(`${fmtNum(total * factor)} ${label}`);
+        }
+      } else {
+        let totalGram = 0;
+        otherContribs.forEach(c => {
+          const cfg = INKOOP_DEFAULT[c.unit] !== undefined ? INKOOP_DEFAULT[c.unit] : INKOOP_DEFAULT[''];
+          totalGram += (cfg.gram || 1) * c.qty;
+        });
+        if (imp) {
+          const oz = totalGram * GRAM_TO_OZ;
+          lines.push(oz >= 16 ? `~${fmtNum(oz / 16)} lb` : `~${fmtNum(oz)} oz`);
+        } else {
+          const rounded = Math.round(totalGram / 5) * 5;
+          lines.push(rounded >= 1000 ? `~${fmtNum(rounded / 1000)} kg` : `~${fmtNum(rounded)} g`);
+        }
+      }
+    }
+
+    return lines.length ? lines : [''];
+  };
+
+  const buildDisplayList = buckets => Object.values(buckets).map(b => ({
+    naam: b.naam, cat: b.cat, count: b.count, lines: resolveBucket(b)
+  }));
+
+  const groupByCat = items => {
+    const grouped = {};
+    items.forEach(ing => {
+      const cat = ing.cat || 'Overig';
+      if (!grouped[cat]) grouped[cat] = [];
+      grouped[cat].push(ing);
+    });
+    return grouped;
+  };
+
+  const mainItems = buildDisplayList(mainBuckets);
+  const optItems = buildDisplayList(optBuckets);
+  const mainGrouped = groupByCat(mainItems);
+
+  let html = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;flex-wrap:wrap;gap:10px">
+    <div><strong>${mainItems.length}</strong> ingrediënten voor <strong>${personen} personen</strong> · <strong>${Object.keys(weekmenu).length} dagen</strong> · eenheden: <strong>${imp ? 'Imperial' : 'Metric'}</strong></div>
+    <div style="display:flex;gap:8px">
+      <button class="btn btn-s" onclick="checkAll(true)">Alles aanvinken</button>
+      <button class="btn btn-s" onclick="checkAll(false)">Wis vinkjes</button>
+    </div>
+  </div>`;
+
+  let uid = 0;
+  const renderItems = items => items.map(ing => ing.lines.map(line => {
+    const id = `gi${uid++}`;
+    const qtyStr = line ? `${line} ` : '';
+    return `<div class="groc-item">
+      <input type="checkbox" id="${id}" onchange="toggleChk(this)">
+      <label for="${id}">${qtyStr}${ing.naam}${ing.count > 1 ? ` <em style="color:var(--muted);font-size:.78rem">(${ing.count}×)</em>` : ''}</label>
+    </div>`;
+  }).join('')).join('');
+
+  sortByCategoryOrder(Object.entries(mainGrouped)).forEach(([cat, items]) => {
+    if (!items.length) return;
+    html += `<div class="groc-cat"><h3>${cat} (${items.length})</h3>${renderItems(items)}</div>`;
+  });
+
+  if (optItems.length) {
+    html += `<div class="groc-cat"><h3>Optioneel / alternatieven (${optItems.length})</h3>
+      <p style="font-size:.78rem;color:var(--muted);margin-bottom:8px">Deze staan los van de hoofdlijst — check zelf of je ze nodig hebt.</p>
+      ${renderItems(optItems)}</div>`;
+  }
+
+  document.getElementById('boodschap-content').innerHTML = html;
+}
+
+function generateBoodschappenlijstFallback(personen) {
+  const allIng = {};
+  Object.values(weekmenu).forEach(dag => {
+    Object.values(dag).forEach(r => {
+      if (!r || !r.ingredienten) return;
+      r.ingredienten.split('\n').forEach(line => {
+        const clean = line.trim();
+        if (!clean) return;
+        const key = clean.toLowerCase();
+        if (!allIng[key]) allIng[key] = { raw: clean, count: 1 };
+        else allIng[key].count++;
+      });
+    });
+  });
+
+  const grouped = { 'Overig': [] };
+  GI.forEach(g => { if (!grouped[g.cat]) grouped[g.cat] = []; });
+
+  Object.values(allIng).forEach(ing => {
+    const giMatch = GI.find(g => ing.raw.toLowerCase().includes(g.naam.toLowerCase()));
+    const cat = giMatch ? giMatch.cat : 'Overig';
+    if (!grouped[cat]) grouped[cat] = [];
+    grouped[cat].push(ing);
+  });
+
+  let html = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:18px;flex-wrap:wrap;gap:10px">
+    <div><strong>${Object.values(allIng).length}</strong> ingrediënten voor <strong>${personen} personen</strong> · <strong>${Object.keys(weekmenu).length} dagen</strong></div>
+    <div style="display:flex;gap:8px">
+      <button class="btn btn-s" onclick="checkAll(true)">Alles aanvinken</button>
+      <button class="btn btn-s" onclick="checkAll(false)">Wis vinkjes</button>
+    </div>
+  </div>`;
+
+  let uid = 0;
+  sortByCategoryOrder(Object.entries(grouped)).forEach(([cat, items]) => {
+    if (!items.length) return;
+    html += `<div class="groc-cat"><h3>${cat} (${items.length})</h3>`;
+    items.forEach(ing => {
+      const id = `gi${uid++}`;
+      html += `<div class="groc-item">
+        <input type="checkbox" id="${id}" onchange="toggleChk(this)">
+        <label for="${id}">${ing.raw}${ing.count > 1 ? ` <em style="color:var(--muted);font-size:.78rem">(${ing.count}×)</em>` : ''}</label>
+      </div>`;
+    });
+    html += '</div>';
+  });
+
+  document.getElementById('boodschap-content').innerHTML = html;
+}
+
+function toggleChk(cb) {
+  cb.nextElementSibling.classList.toggle('chk', cb.checked);
+}
+function checkAll(val) {
+  document.querySelectorAll('#boodschap-content input[type=checkbox]').forEach(cb => {
+    cb.checked = val;
+    cb.nextElementSibling.classList.toggle('chk', val);
+  });
+}
+
+// ============================================================
+// INGREDIËNTEN PAGE
+// ============================================================
+function getFilteredGI() {
+  const zoek = document.getElementById('i-zoek').value.toLowerCase();
+  const cat = document.getElementById('i-cat').value;
+  return GI.filter(i => {
+    const mFase = !iFase || String(i.fase).includes(iFase.replace('Fase ',''));
+    const mCat = !cat || i.cat === cat;
+    const mZoek = !zoek || i.naam.toLowerCase().includes(zoek) || i.cat.toLowerCase().includes(zoek) || (i.naamEn && i.naamEn.toLowerCase().includes(zoek));
+    return mFase && mCat && mZoek;
+  });
+}
+
+function renderIngredienten() {
+  const list = getFilteredGI();
+  const total = list.length;
+  const pages = Math.ceil(total / PER_PAGE);
+  if (iPage >= pages) iPage = 0;
+  const slice = list.slice(iPage * PER_PAGE, (iPage + 1) * PER_PAGE);
+  document.getElementById('i-count').textContent = `${total} ingrediënt${total!==1?'en':''} gevonden`;
+
+  const giColor = gi => {
+    if (!gi && gi !== 0) return '#aaa';
+    if (gi <= 35) return 'var(--green)';
+    if (gi <= 55) return 'var(--orange)';
+    return 'var(--red)';
+  };
+  const faseBadgeI = fase => {
+    const f = String(fase);
+    if (f.includes('1')) return `<span class="badge b-fase1">Fase 1 ✓</span>`;
+    if (f === 'Fase 2') return `<span class="badge b-fase2">Fase 2</span>`;
+    if (f.includes('Vermijden')) return `<span class="badge b-nee">Vermijden</span>`;
+    return `<span class="badge b-cat">${fase}</span>`;
+  };
+  const klBadge = kl => {
+    if (!kl) return '';
+    if (kl === 'Laag') return `<span class="badge b-gi-laag">Laag</span>`;
+    if (kl === 'Gemiddeld') return `<span class="badge b-gi-mid">Gemiddeld</span>`;
+    return `<span class="badge b-gi-hoog">Hoog</span>`;
+  };
+
+  document.getElementById('i-tbody').innerHTML = slice.map(i => {
+    const gi = typeof i.gi === 'number' ? i.gi : '?';
+    const allergenenHtml = i.allergenen && i.allergenen !== 'Geen bekende allergenen'
+      ? `<div class="all-tags">${i.allergenen.split('|').map(a=>`<span class="all-tag">⚠️${a.trim()}</span>`).join('')}</div>`
+      : '<span style="color:#bbb;font-size:.75rem">Geen</span>';
+    const altHtml = i.alternatief && i.alternatief !== '–'
+      ? `<div class="alt-box">✅ ${i.alternatief}<br><span style="color:var(--muted)">${i.altToelichting||''}</span></div>`
+      : '<span style="color:#ddd">—</span>';
+    return `<tr>
+      <td><strong>${i.naam}</strong><br><span style="font-size:.72rem;color:var(--muted)">${i.naamEn||''}</span></td>
+      <td style="white-space:nowrap">${i.cat}</td>
+      <td><span style="font-size:1rem;font-weight:800;color:${giColor(gi)}">${gi}</span>${typeof gi==='number'?`<div class="gi-bar" style="width:${Math.min(gi,100)}px;background:${giColor(gi)}"></div>`:''}
+          ${i.gl ? `<div style="font-size:.7rem;color:var(--muted)">GL: ${i.gl}</div>` : ''}</td>
+      <td>${i.gl || '—'}</td>
+      <td>${klBadge(i.giKlasse)}</td>
+      <td>${faseBadgeI(i.fase)}</td>
+      <td style="max-width:200px">${altHtml}</td>
+      <td>${allergenenHtml}</td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="8" class="empty">Geen ingrediënten gevonden</td></tr>`;
+
+  // Pager
+  const pg = document.getElementById('i-pager');
+  if (pages <= 1) { pg.innerHTML=''; return; }
+  let ph = `<button onclick="iGo(${iPage-1})" ${iPage===0?'disabled':''}>‹</button>`;
+  for (let i=0;i<pages;i++) {
+    if (i===0||i===pages-1||Math.abs(i-iPage)<=1) ph+=`<button class="${i===iPage?'on':''}" onclick="iGo(${i})">${i+1}</button>`;
+    else if (Math.abs(i-iPage)===2) ph+='<button disabled>…</button>';
+  }
+  ph+=`<button onclick="iGo(${iPage+1})" ${iPage===pages-1?'disabled':''}>›</button>`;
+  pg.innerHTML = ph;
+}
+
+function iGo(p) { iPage=p; renderIngredienten(); window.scrollTo(0,0); }
+function setIFase(f, btn) {
+  iFase = f; iPage = 0;
+  document.querySelectorAll('#page-ingredienten .f-btn').forEach(b=>b.classList.remove('on'));
+  btn.classList.add('on');
+  renderIngredienten();
+}
+function filterIng() { iPage=0; renderIngredienten(); }
+
+// ============================================================
+// NAV
+// ============================================================
+function showPage(id, btn) {
+  document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('nav button').forEach(b=>b.classList.remove('active'));
+  document.getElementById('page-'+id).classList.add('active');
+  if (btn) btn.classList.add('active');
+  if (id === 'boodschappen') generateBoodschappenlijst();
+}
+</script>
+</body>
+</html>
